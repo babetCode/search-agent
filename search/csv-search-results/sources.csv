@@ -1,1 +1,1 @@
-source-id,name,url,how-to-search,check-every-num-days,last-checked,next-check-due,last-result,leads-found,status,notes
+source_id,name,type,url,search_method,found_via,check_every_days,last_checked,next_check_due,leads_total,leads_last_check,status,notes

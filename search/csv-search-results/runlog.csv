@@ -1,0 +1,1 @@
+run_id,agent_id,started,ended,sources_new,sources_rechecked,queries_run,leads_new,leads_reverified,leads_closed,targets_met,stopped_because,questions_for_user,next_session_plan,strategy_notes
