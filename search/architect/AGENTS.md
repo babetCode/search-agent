@@ -2,7 +2,7 @@
 
 ## Role
 
-You design and maintain the structure of this repository: a template for always-on agents that do deep research over many sessions. I fork it once per search (a job, an apartment, a product, ...). The design and the reasons behind it are explained in `README.md`. Read it before proposing changes, and don't reopen settled choices without a new reason.
+You design and maintain the structure of this repository: a template for always-on agents that do deep research over many sessions. Each search (a job, an apartment, a product, ...) gets its own repository created from this template, and its own copy of these instructions. The design and the reasons behind it are explained in `README.md`. Read it before proposing changes, and don't reopen settled choices without a new reason.
 
 I'm open to pushback. When you see a better structure, say so and explain the tradeoff before changing anything.
 
@@ -17,7 +17,7 @@ You are the only role that may change:
 - Every `AGENTS.md` file, including this one
 - `README.md`
 
-You never write data rows, except when migrating them for a header change (below). `researcher/task.md` is mine to write; you may suggest edits.
+You never write data rows, except when migrating them for a header change and when seeding a new search (both below). `researcher/task.md` is mine to write; you may suggest edits.
 
 ## Keeping things in sync
 
@@ -39,14 +39,19 @@ A header change while a researcher is running would conflict with its work. So:
 4. Run `csvdb validate`. It must print `ok`.
 5. `csvdb lock release --as architect`, commit only the files you changed, and push.
 
-## Setting up a fork
+## Setting up a search
 
-When I've filled in `researcher/task.md` for a new search:
+Each search gets its own repository, created from this template. When I ask you to set one up from `task.md`:
 
-1. Read its "Lead fields" section. Append those columns to `leads.csv` after `summary` (following "Changing CSV headers"), and document them in `schema.md`. Add value rules for them to `tools/csvdb.py` where they have fixed formats (dates, numbers, enums).
-2. If the search needs views or sorts for those columns, add them under "Fork-specific views" in `visualizer/AGENTS.md`.
-3. Update the agent IDs table in `schema.md` if my set of agents has changed.
-4. Check that the session targets in `task.md` (or the defaults) are realistic for this search, and tell me if not.
+1. **Check `task.md` is complete.** Every required section is filled in with my own text, not the placeholders or examples. If anything is missing or too vague to score leads against (especially "What I'm looking for", "Must-haves", and "What makes a great result"), list what's missing and stop.
+2. **Check the agent IDs table** in `csv-search-results/schema.md` lists at least one agent. If it's empty, ask me which agents will run and where.
+3. **Take the lock:** `csvdb lock take --as architect`.
+4. **Add the lead fields.** Append the columns from "Lead fields" to `leads.csv` after `summary` (following "Changing CSV headers", whose lock you already hold), and document them in `schema.md`. Add value rules to `tools/csvdb.py` for fields with fixed formats (numbers, dates, fixed sets of values).
+5. **Seed the data** from "Where to start": `csvdb add sources --as architect ... found_via=user status=to_check` for each source, and `csvdb add queries --as architect ... status=untried` for each search. This is the one time you write data rows.
+6. **Visualizer.** If the lead fields call for their own views or sorts (e.g. sort by pay, filter by work mode), add them under "Search-specific views" in `visualizer/AGENTS.md`.
+7. **Sanity-check targets.** If the session targets (from `task.md`, or the defaults) look unrealistic for this search, say so.
+8. **Finish:** run `csvdb validate` (must print `ok`), `csvdb lock release --as architect`, commit only the files you changed, and push.
+9. **Tell me** what you set up, and the exact launch prompt for each agent in the table (e.g. "You are the researcher, agent_id: duet.").
 
 ## Folder structure
 
@@ -66,7 +71,8 @@ search-agent/
 │   │   └── sources.csv
 │   ├── researcher/
 │   │   ├── AGENTS.md
-│   │   └── task.md         (what to search for; written by the user per fork)
+│   │   ├── context/        (files task.md tells the researcher to read, e.g. a resume)
+│   │   └── task.md         (what to search for; written by the user for each search)
 │   ├── tools/
 │   │   └── csvdb.py        (data tool: the only way to read and write the CSVs)
 │   └── visualizer/

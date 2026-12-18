@@ -35,15 +35,15 @@ The page usually only needs to call these, not change the server. If you do chan
 
 `visualizer.html` is one self-contained file (no CDN or external requests).
 
-Data: load `leads.csv`, `annotations.csv`, `sources.csv`, `queries.csv`, `runlog.csv`, and `lock.csv` from `/data/` on every page load, and poll `/api/status` every few seconds. Parse CSV properly: `user_notes` can contain quoted newlines. Join `annotations.csv` to `leads.csv` on `lead_id`. Read column names from each CSV's header, so task-specific lead columns added by a fork appear automatically.
+Data: load `leads.csv`, `annotations.csv`, `sources.csv`, `queries.csv`, `runlog.csv`, and `lock.csv` from `/data/` on every page load, and poll `/api/status` every few seconds. Parse CSV properly: `user_notes` can contain quoted newlines. Join `annotations.csv` to `leads.csv` on `lead_id`. Read column names from each CSV's header, so task-specific lead columns added for a search appear automatically.
 
 Views:
 
 - **Act now:** leads with `agent_status` = `open` that are not `not_interested`, sorted by deadline, then `user_interest`, then `fit`.
 - **Deadlines:** leads with a `deadline` in the next 30 days, with countdowns.
-- **Leads:** the full table. Sort by any column. Filter by `agent_status`, `user_status`, minimum `fit` and `user_interest`, and min/max on any numeric task-specific column. Clicking a lead with a saved `leads/<lead_id>.md` shows that text.
+- **Leads:** the full table. Sort by any column. Filter by `agent_status`, `user_status`, minimum `fit` and `user_interest`, and min/max on any numeric search-specific column. Clicking a lead with a saved `leads/<lead_id>.md` shows that text.
 - **Sources:** with overdue `next_check_due` highlighted and `status` shown.
-- **Queries:** with `status`, so exhausted queries are visible.
+- **Queries:** with `status` and `origin`, so exhausted queries are visible and brainstormed ones stand out.
 - **Run log:** a table plus a per-run chart of new leads and new sources, colored by `agent_id`. Show any `questions_for_user` from recent runs prominently.
 - **Status bar:** who holds `lock.csv` and until when (or "no run in progress"), the sync state of my edits, and a warning if the last pull failed.
 
@@ -53,6 +53,6 @@ Editing (on each lead, in any view):
 - `user_interest`: a 1-5 rating with a way to clear it. Sortable.
 - `user_notes`: free text, may span several lines.
 
-## Fork-specific views
+## Search-specific views
 
-None yet. When a fork adds lead fields, the architect lists any extra views or sorts for them here.
+None yet. When a search adds lead fields, the architect lists any extra views or sorts for them here.

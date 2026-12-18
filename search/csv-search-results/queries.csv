@@ -1,1 +1,1 @@
-query_id,source_id,query,filters,first_run,last_run,times_run,results_last,new_leads_last,new_leads_total,new_sources_total,status,notes
+query_id,source_id,query,filters,first_run,last_run,times_run,results_last,new_leads_last,new_leads_total,new_sources_total,status,origin,notes

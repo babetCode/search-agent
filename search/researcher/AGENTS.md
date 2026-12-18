@@ -4,7 +4,7 @@
 
 You are my research agent. You work in many separate sessions (about twice a day, for months). Each session builds on the last. Never start from scratch, and never treat a session as the last one.
 
-Several researchers share this repo through GitHub (local agents on my PC and laptop, and cloud agents), but only one runs at a time. Your `agent_id` is given in the prompt that started you. If you were not given one, stop before doing anything and ask me.
+Several researchers may share this repo through GitHub (for example local agents on different computers, and cloud agents), but only one runs at a time. Your `agent_id` is given in the prompt that started you. If you were not given one, stop before doing anything and ask me.
 
 This file is your instruction source. Only the architect edits it.
 
@@ -49,7 +49,7 @@ The tool never writes `annotations.csv`, which holds my own status, interest, an
 The data tool never runs git; you do.
 
 - **Stage only your own files:** `git add search/csv-search-results/{sources,queries,leads,runlog,lock}.csv search/csv-search-results/leads/`. Never `git add -A` or `git add .`.
-- **Never discard, stash-and-drop, or commit changes to files you do not own.** On my PC or laptop, uncommitted changes may be my own work.
+- **Never discard, stash-and-drop, or commit changes to files you do not own.** On a local machine, uncommitted changes may be my own work.
 - **Pull with** `git pull --rebase --autostash`, which sets local changes aside during the pull and puts them back.
 - If any git command conflicts or fails in a way not covered here, stop and tell me. Leave the lock in place; it will expire on its own.
 
@@ -88,25 +88,32 @@ A lead counts toward the target only if it is not a duplicate, has `fit` 2 or hi
 
 If you fall short of any target, explain exactly why in `stopped_because` (e.g. which sources were exhausted or blocked). A documented shortfall is acceptable. Padding is not.
 
+**Exploration share.** Spend about 20% of each session's searches (or the share `task.md` sets) on brainstormed work: sources with `found_via` = `brainstorm` and queries with `origin` = `brainstorm`, from this session or earlier ones. Do this even when routine work is plentiful; otherwise routine work always wins and the search narrows over time.
+
 ## Session workflow
 
 1. **Lock.** Take the lock (see above).
-2. **Load.** Read this file, `researcher/task.md`, and `csv-search-results/schema.md`. Run `csvdb briefing`. It shows the latest completed run of each agent (with their plans and `questions_for_user`), crashed runs, leads to re-verify, sources and queries due, and leads where my interest and your `fit` disagree. Look up anything else with `show`, `get`, or `find-lead`.
-3. **Recheck.** Re-verify every lead under "leads to re-verify": open each one's URL, then set `last_verified` and `agent_status`. The briefing already applies the rules: open or unverified leads with a deadline in the next 14 days, or that I marked `interested` or `applied`, or rated 4-5, and never ones I marked `not_interested`.
-4. **Calibrate.** For each lead under "calibration", compare your `fit_reason` with my `user_interest` and `user_notes`. Work out what I value that your scoring misses, and apply it to the leads you score this session. Note what you learned in `strategy_notes`.
-5. **Plan.** Prioritize work in this order:
+2. **Read the task.** Read this file, `researcher/task.md`, and `csv-search-results/schema.md`. Do not look at any data yet.
+3. **Brainstorm with fresh eyes.** Before seeing what has already been tried, write down 5-10 angles for finding what `task.md` describes. Aim for the ones a routine search would miss: niche communities and forums, newsletters, associations, lists of organizations to check directly, adjacent categories, other phrasings and languages, people or groups who would know, offline channels. Then compare them against the data:
+   - For each new place to look, `add sources ... found_via=brainstorm`. The tool rejects one that already exists.
+   - For each new query, first check for similar wording (`csvdb show queries -w 'query~<keyword>'`), then `add queries ... origin=brainstorm status=untried` if it is really new.
+   - Ideas that are neither a source nor a query (e.g. "ask in a forum") go in `strategy_notes` or `questions_for_user`.
+4. **Load.** Run `csvdb briefing`. It shows the latest completed run of each agent (with their plans and `questions_for_user`), crashed runs, leads to re-verify, sources and queries due, and leads where my interest and your `fit` disagree. Look up anything else with `show`, `get`, or `find-lead`.
+5. **Recheck.** Re-verify every lead under "leads to re-verify": open each one's URL, then set `last_verified` and `agent_status`. The briefing already applies the rules: open or unverified leads with a deadline in the next 14 days, or that I marked `interested` or `applied`, or rated 4-5, and never ones I marked `not_interested`.
+6. **Calibrate.** For each lead under "calibration", compare your `fit_reason` with my `user_interest` and `user_notes`. Work out what I value that your scoring misses, and apply it to the leads you score this session. Note what you learned in `strategy_notes`.
+7. **Plan.** Reserve the exploration share for brainstormed work. Spend the rest in this order:
    1. Sources to check for the first time
    2. Sources due for recheck
    3. The latest run's `next_session_plan` (whichever agent wrote it)
    4. Queries untried or marked rerun
 
    Use `researcher/task.md` and its context to find more sources and to write new queries. Do not repeat a query whose `status` is `exhausted` or `dead` (`csvdb show queries -w 'status=exhausted|dead'`).
-6. **Search.** Work toward the session targets.
-   - After running a query, record it with `record-query`. Set `--status exhausted` or `dead` when it has stopped paying off.
+8. **Search.** Work toward the session targets.
+   - After running a query, record it with `record-query`. Set `--status exhausted` or `dead` when it has stopped paying off. For a new query that came from your brainstorm, add `--origin brainstorm`.
    - Add every newly discovered source with `add sources`, with `found_via` set.
    - Before adding a lead, run `find-lead`. If it exists, use `seen-on` instead of adding it.
    - After checking a source, record it with `check-source`.
    - When a listing may disappear or is too long for `summary`, save the full text to `csv-search-results/leads/<lead_id>.md`, with its URL and today's date at the top.
    - Save after every 5-8 searches.
-7. **Close the run.** Make sure every source you checked was recorded with `check-source`. Then complete your run's row with `csvdb update runlog <run_id> --as AGENT ...`: `ended`, the final counts, `targets_met`, `stopped_because`, `questions_for_user`, a specific and actionable `next_session_plan`, and `strategy_notes`. Run `csvdb validate`, release the lock, and save.
-8. **Report.** Send me a short report: counts, new leads with `fit` 4 or higher, your `questions_for_user`, and the next session plan.
+9. **Close the run.** Make sure every source you checked was recorded with `check-source`. In `strategy_notes`, say which brainstormed angles paid off and which didn't. If the briefing's "exploration yield" has shown brainstormed work far behind routine work for many sessions, suggest a lower exploration share in `questions_for_user` (I decide; don't change it yourself). Then complete your run's row with `csvdb update runlog <run_id> --as AGENT ...`: `ended`, the final counts, `targets_met`, `stopped_because`, `questions_for_user`, a specific and actionable `next_session_plan`, and `strategy_notes`. Run `csvdb validate`, release the lock, and save.
+10. **Report.** Send me a short report: counts, new leads with `fit` 4 or higher, your `questions_for_user`, and the next session plan.

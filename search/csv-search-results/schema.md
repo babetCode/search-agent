@@ -25,14 +25,10 @@ Every file has exactly one writer.
 
 ## Agent IDs
 
-Each researcher has a short `agent_id`, given in the prompt that starts it.
+Each researcher has a short `agent_id`, given in the prompt that starts it. List every agent that works on this search, one row each (e.g. `pc` / local, desktop; `duet` / cloud).
 
 | agent_id | where it runs |
 |---|---|
-| `pc` | Local, user's PC |
-| `laptop` | Local, user's laptop |
-| `duet` | Cloud |
-| `muse` | Cloud |
 
 The architect uses `architect` when it takes the lock.
 
@@ -58,7 +54,7 @@ One row per place to look, search engines included.
 | `type` | `search_engine`, `listing_site`, `aggregator`, `org_site`, `directory`, `feed`, `other` |
 | `url` | Entry point |
 | `search_method` | How to query or browse it (URL template, site search, filters to set) |
-| `found_via` | `query_id`, `source_id`, or `user` |
+| `found_via` | `query_id`, `source_id`, `brainstorm` (from a session's fresh-eyes brainstorm), or `user` |
 | `check_every_days` | Recheck interval |
 | `last_checked` | Date |
 | `next_check_due` | `last_checked` + `check_every_days` |
@@ -85,13 +81,14 @@ One row per distinct query on a given source. Unique key: (`source_id`, `query`,
 | `new_leads_total` | New leads across all runs |
 | `new_sources_total` | New sources across all runs |
 | `status` | `untried`, `productive`, `rerun`, `exhausted`, `dead` |
+| `origin` | `brainstorm` (from a session's fresh-eyes brainstorm) or `routine` (everything else). Set when the row is created; never changed |
 | `notes` | Short free text |
 
 ## leads.csv
 
 One row per candidate (job, apartment, product, person, ...).
 
-Column order: the shared columns below, then the **task-specific columns** for this fork, appended after `summary` by the architect from the "Lead fields" section of `researcher/task.md`.
+Column order: the shared columns below, then the **task-specific columns** for this search, appended after `summary` by the architect from the "Lead fields" section of `researcher/task.md`.
 
 | column | meaning |
 |---|---|
@@ -108,9 +105,9 @@ Column order: the shared columns below, then the **task-specific columns** for t
 | `fit_reason` | One line. For `unverified`, also why it could not be verified. For `duplicate`, the `lead_id` it duplicates |
 | `deadline` | Date, if any |
 | `summary` | One or two sentences. Full text goes in `leads/<lead_id>.md` |
-| *task-specific* | Defined per fork (see below) |
+| *task-specific* | Defined per search (see below) |
 
-Task-specific columns for this fork: none yet.
+Task-specific columns for this search: none yet.
 
 ## leads/
 

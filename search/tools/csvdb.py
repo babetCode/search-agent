@@ -63,7 +63,7 @@ HEADERS = {
                 "leads_last_check", "status", "notes"],
     "queries": ["query_id", "source_id", "query", "filters", "first_run", "last_run",
                 "times_run", "results_last", "new_leads_last", "new_leads_total",
-                "new_sources_total", "status", "notes"],
+                "new_sources_total", "status", "origin", "notes"],
     "leads": ["lead_id", "title", "url", "source_id", "query_id", "also_seen_on",
               "date_found", "last_verified", "agent_status", "fit", "fit_reason",
               "deadline", "summary"],
@@ -81,6 +81,7 @@ ENUMS = {
                           "directory", "feed", "other"},
     ("sources", "status"): {"to_check", "active", "slow", "exhausted", "blocked", "dead"},
     ("queries", "status"): {"untried", "productive", "rerun", "exhausted", "dead"},
+    ("queries", "origin"): {"brainstorm", "routine"},
     ("leads", "agent_status"): {"open", "closed", "unverified", "duplicate"},
     ("annotations", "user_status"): {"interested", "applied", "not_interested"},
     ("runlog", "targets_met"): {"yes", "no"},
@@ -229,10 +230,10 @@ def check_refs(table: str, row: dict[str, str]) -> list[str]:
             need.append(("also_seen_on", sid.strip(), "sources"))
     if table == "sources":
         fv = row.get("found_via", "")
-        if fv and fv != "user":
+        if fv and fv not in ("user", "brainstorm"):
             target = "queries" if fv.startswith("Q") else "sources" if fv.startswith("S") else None
             if target is None:
-                errors.append(f"found_via: {fv!r} must be a query_id, a source_id, or 'user'")
+                errors.append(f"found_via: {fv!r} must be a query_id, a source_id, 'brainstorm', or 'user'")
             else:
                 need.append(("found_via", fv, target))
     if table == "annotations" and row.get("lead_id"):
@@ -330,7 +331,7 @@ def add_row(table: str, agent: str, values: dict[str, str], force: bool = False)
     defaults = {
         "leads": {"date_found": today().isoformat()},
         "runlog": {"agent_id": agent, "started": now_ts()},
-        "queries": {"first_run": today().isoformat(), "times_run": "0", "status": "untried"},
+        "queries": {"first_run": today().isoformat(), "times_run": "0", "status": "untried", "origin": "routine"},
         "sources": {"status": "to_check"},
     }.get(table, {})
     row.update(defaults)
@@ -515,6 +516,7 @@ def cmd_record_query(args) -> None:
             "results_last": str(args.results), "new_leads_last": str(args.new_leads),
             "new_leads_total": str(args.new_leads), "new_sources_total": str(args.new_sources),
             "status": args.status or ("productive" if args.new_leads else "rerun"),
+            "origin": args.origin or "routine",
             "notes": args.notes or "",
         })
         print(qid)
@@ -669,6 +671,22 @@ def cmd_briefing(args) -> None:
     section("calibration: fit vs. user_interest differ by 2+", calib,
             ["lead_id", "title", "fit", "user_interest", "fit_reason", "user_notes"])
 
+    # Does brainstorming pay off? Compare yield of brainstormed work with the rest.
+    def ratio(a: int, b: int) -> str:
+        return f"{a / b:.2f}" if b else ""
+
+    yield_rows = []
+    for origin in ("brainstorm", "routine"):
+        srcs = [s for s in sources if (s["found_via"] == "brainstorm") == (origin == "brainstorm")]
+        qs = [q for q in queries if (q["origin"] or "routine") == origin]
+        s_leads = sum(int(s["leads_total"] or 0) for s in srcs)
+        q_runs = sum(int(q["times_run"] or 0) for q in qs)
+        q_leads = sum(int(q["new_leads_total"] or 0) for q in qs)
+        yield_rows.append({"origin": origin, "sources": str(len(srcs)), "leads_from_sources": str(s_leads),
+                           "leads_per_source": ratio(s_leads, len(srcs)), "queries": str(len(qs)),
+                           "query_runs": str(q_runs), "leads_per_query_run": ratio(q_leads, q_runs)})
+    section("exploration yield: brainstormed vs. routine", yield_rows, list(yield_rows[0]))
+
 
 def cmd_validate(args) -> None:
     problems = []
@@ -758,6 +776,8 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--new-leads", type=int, default=0)
     s.add_argument("--new-sources", type=int, default=0)
     s.add_argument("--status", choices=sorted(ENUMS[("queries", "status")]))
+    s.add_argument("--origin", choices=sorted(ENUMS[("queries", "origin")]),
+                   help="only when creating: brainstorm if it came from this session's brainstorm (default routine)")
     s.add_argument("--notes")
     s.set_defaults(func=cmd_record_query)
 

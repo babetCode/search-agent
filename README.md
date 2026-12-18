@@ -8,6 +8,7 @@ AI agents forget everything between sessions. Left alone, a long-running agent r
 
 - **It remembers where it has looked.** Every source and every query is recorded with how productive it was. Dead queries are retired; good sources are rechecked on a schedule.
 - **Each session picks up where the last left off.** Every session ends by writing a concrete plan for the next one, and starts by reading it.
+- **It doesn't get tunnel vision.** Every session starts with a fresh-eyes brainstorm, before the agent sees what's already been tried, and a fixed share of each session goes to those new angles. The data tracks whether brainstormed angles pay off as well as routine ones.
 - **It has targets, and it can't quietly stop.** Each session aims for a number of new sources and leads. Falling short is fine, but the agent must say exactly why (which sources ran dry, which were blocked), which tells you and the next session what to try.
 - **It learns what you like.** You rate and annotate results in a local web page; the agent compares your ratings with its own scores and adjusts.
 - **Several agents can share the work.** Agents on your PC, your laptop, and in the cloud take turns on the same repo through GitHub, without overwriting each other.
@@ -21,29 +22,31 @@ AI agents forget everything between sessions. Left alone, a long-running agent r
 
 ## Quick start
 
-1. **Copy the repo.** Fork it (or use it as a template), then clone your copy:
+Each search gets its own repository, created from this template.
+
+1. **Create your search's repo.** On this repo's GitHub page, click **Use this template → Create a new repository**. Make it **private**: it will hold your search criteria, notes, and any context files such as a resume. Then clone it:
 
    ```
-   git clone https://github.com/<you>/search-agent.git
-   cd search-agent
+   git clone https://github.com/<you>/<your-search>.git
+   cd <your-search>
    uv sync
    ```
 
-2. **Describe your search** in `search/researcher/task.md`: what you're looking for, any context files the agent should read (a resume, a requirements list), the extra fields you want recorded for each result (e.g. `rent`, `bedrooms`, `neighborhood`), and optionally how many new results to aim for per session.
+2. **Describe your search** in [`search/researcher/task.md`](search/researcher/task.md). It's a fill-in form with an example for each section: what you're looking for, must-haves, what makes a great result, dealbreakers, sources you already know, the fields to record for each result (e.g. `rent`, `bedrooms`, `neighborhood`), and optional targets. Put any context files it mentions, such as a resume, in `search/researcher/context/`.
 
-3. **List your agents** in the "Agent IDs" table in `search/csv-search-results/schema.md`, giving each a short ID such as `pc`, `laptop`, `duet`.
+3. **List your agents** in the "Agent IDs" table in [`search/csv-search-results/schema.md`](search/csv-search-results/schema.md), one row per agent with a short ID such as `pc`, `laptop`, or `duet`.
 
-4. **Let the architect set up your search.** Start any agent in the repo with:
+4. **Let the architect set it up.** Start any agent in the repo with:
 
-   > You are the architect. Set up this fork from task.md.
+   > You are the architect. Set up this search from task.md.
 
-   It adds your fields to the data files and checks that your targets are realistic. Commit and push the result.
+   It checks `task.md` is complete (and tells you what's missing if not), adds your fields to the data files, seeds the sources you listed, commits, pushes, and replies with the launch prompt for each of your agents.
 
-5. **Start researching.** Launch a researcher with its role and ID:
+5. **Connect your agents.** Give each agent access to this repo only, with permission to push to `main`. Then put its launch prompt on a schedule:
 
    > You are the researcher, agent_id: duet.
 
-   Then put that prompt on a schedule in each agent you use, e.g. one cloud agent in the morning and another in the evening, plus local runs whenever you like. Only one runs at a time; if two start together, the second exits cleanly.
+   For example, one cloud agent in the morning and another in the evening, plus local runs whenever you like. Only one runs at a time; if two start together, the second exits cleanly.
 
 6. **Review results.**
 
@@ -54,6 +57,8 @@ AI agents forget everything between sessions. Left alone, a long-running agent r
    Open http://localhost:8000 to browse leads, mark them interested / applied / not interested, rate them 1-5, and add notes. Your edits are pushed automatically, and the next research session takes them into account.
 
    > The browsing page (`visualizer.html`) is built by the visualizer agent: start one with "You are the visualizer." Until then, the server shows links to the raw data.
+
+You can edit `task.md` at any time; researchers reread it every session. If you add or change lead fields, ask the architect to update the data files.
 
 ## How it works
 
@@ -76,12 +81,13 @@ The researcher's instructions describe *how* to research and stay the same for e
 Each session, the researcher:
 
 1. **Claims the repo.** It pulls from GitHub and checks `lock.csv`. If another agent's name is there and hasn't expired, that agent is mid-session, so this one exits without doing anything. Otherwise it writes its own name and an expiry time two hours ahead into `lock.csv` and pushes that to GitHub straight away. That file is the "lock": while its name is there, other agents leave the data alone (details in [Several agents, one at a time](#several-agents-one-at-a-time)).
-2. **Reads its briefing:** the last run of each agent and its plan for the next session, crashed runs, leads due for re-checking, sources and queries that are due, and leads where your rating and its score disagree.
-3. **Re-verifies** leads with close deadlines, and leads you marked interested, applied, or rated 4-5, by opening each one's own page. Leads you rejected are skipped.
-4. **Calibrates:** where your rating and its score disagree, it works out what it missed and applies that to new leads.
-5. **Plans:** new sources first, then sources due for a recheck, then the last session's plan, then untried queries. Queries already marked exhausted or dead are never repeated.
-6. **Searches**, recording every query, source, and lead as it goes and saving to GitHub every 5-8 searches.
-7. **Closes the run:** final counts, whether targets were met and why not, questions for you, a concrete plan for next session, and strategy notes.
+2. **Brainstorms with fresh eyes.** After reading `task.md`, and before looking at any data, it writes down 5-10 unusual angles: niche communities, newsletters, organizations to check directly, adjacent categories, other phrasings. The data tool filters out ones already tried, and the rest are added as untried sources and queries tagged `brainstorm`.
+3. **Reads its briefing:** the last run of each agent and its plan for the next session, crashed runs, leads due for re-checking, sources and queries that are due, and leads where your rating and its score disagree.
+4. **Re-verifies** leads with close deadlines, and leads you marked interested, applied, or rated 4-5, by opening each one's own page. Leads you rejected are skipped.
+5. **Calibrates:** where your rating and its score disagree, it works out what it missed and applies that to new leads.
+6. **Plans:** about 20% of the session goes to brainstormed angles. The rest goes to new sources first, then sources due for a recheck, then the last session's plan, then untried queries. Queries already marked exhausted or dead are never repeated.
+7. **Searches**, recording every query, source, and lead as it goes and saving to GitHub every 5-8 searches.
+8. **Closes the run:** final counts, whether targets were met and why not, questions for you, a concrete plan for next session, and strategy notes, including which brainstormed angles paid off.
 
 Targets default to 10 new sources and 50 new leads from at least 10 distinct sources per session; set your own in `task.md`. A lead counts only if it isn't a duplicate, scores at least 2 out of 5 for fit, and was verified by opening its own page (or is marked unverified, with the reason).
 
@@ -103,6 +109,7 @@ Some deliberate choices:
 
 - **Search engines are sources.** Typing a query into Google and into a site's own search bar are the same action, so one table holds both, with a `type` column. Each source has a recheck interval, so productive sources are revisited on schedule and dead ones are dropped.
 - **Queries are a table, not a log.** Re-running a query updates its row. The question that matters is "is this query still worth running?", and a log of every run would grow to thousands of rows that every session would have to read. Each query's status (`productive`, `rerun`, `exhausted`, `dead`) is what keeps agents out of loops.
+- **Brainstormed work is tagged.** Sources found in a fresh-eyes brainstorm have `found_via=brainstorm`, and queries have `origin=brainstorm`. The briefing compares leads per source and per query run for brainstormed versus routine work, so you can see whether exploration earns its share and adjust it in `task.md`. A fresh agent with no context at all would mostly rediscover the obvious sources; brainstorming before reading the data, then filtering against it, gets the fresh angles without the wasted searches.
 - **Provenance links are optional.** A lead records the source where it was found, and the query if one surfaced it, rather than following a strict engine → query → source → lead chain. Real discoveries come from browsing, following links, or several sources at once (`also_seen_on`).
 - **Your annotations get their own file**, so your edits and the researcher's never touch the same file.
 - **Generic columns, plus yours.** The shared lead columns work for any search. The fields specific to your search are listed in `task.md`, and the architect appends them to `leads.csv`.
@@ -172,7 +179,8 @@ search-agent/
     ├── architect/AGENTS.md     maintains the structure
     ├── researcher/
     │   ├── AGENTS.md           how to research (same for every search)
-    │   └── task.md             what to research (you write this)
+    │   ├── task.md             what to research (you write this)
+    │   └── context/            files task.md points to, e.g. a resume
     ├── visualizer/
     │   ├── AGENTS.md           spec for the web page and server
     │   ├── server.py           local server
@@ -188,6 +196,7 @@ search-agent/
 
 ## Limitations
 
+- **Template improvements don't flow to existing searches.** A repo created with "Use this template" starts with fresh history and no link back, so later fixes to the instructions or tools must be copied over by hand.
 - **One researcher at a time.** This is by design (see above), but it means more agents give you more coverage of the day, not faster sessions.
 - **Cloud agents must push directly to `main`.** An agent that only opens pull requests can't claim `lock.csv` (its claim never reaches the other agents), and its results won't reach them until you merge.
 - **Agents must follow instructions well.** The tool enforces the data rules, but the research routine and the git steps are instructions. A weak or careless agent can still waste sessions; check the run log occasionally.
