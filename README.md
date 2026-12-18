@@ -75,7 +75,7 @@ The researcher's instructions describe *how* to research and stay the same for e
 
 Each session, the researcher:
 
-1. **Takes the lock**, so no other agent runs at the same time.
+1. **Claims the repo.** It pulls from GitHub and checks `lock.csv`. If another agent's name is there and hasn't expired, that agent is mid-session, so this one exits without doing anything. Otherwise it writes its own name and an expiry time two hours ahead into `lock.csv` and pushes that to GitHub straight away. That file is the "lock": while its name is there, other agents leave the data alone (details in [Several agents, one at a time](#several-agents-one-at-a-time)).
 2. **Reads its briefing:** the last run of each agent and its plan for the next session, crashed runs, leads due for re-checking, sources and queries that are due, and leads where your rating and its score disagree.
 3. **Re-verifies** leads with close deadlines, and leads you marked interested, applied, or rated 4-5, by opening each one's own page. Leads you rejected are skipped.
 4. **Calibrates:** where your rating and its score disagree, it works out what it missed and applies that to new leads.
@@ -118,7 +118,7 @@ uv run search/tools/csvdb.py add leads --as pc title="..." url="..." source_id=S
 uv run search/tools/csvdb.py --help
 ```
 
-- **It keeps the data correct.** It quotes fields properly, never leaves a half-written file, assigns IDs, rejects values the schema doesn't allow, and refuses to write unless the caller holds the lock. An agent hand-editing CSV lines would eventually corrupt a file that months of work depend on.
+- **It keeps the data correct.** It quotes fields properly, never leaves a half-written file, assigns IDs, rejects values the schema doesn't allow, and refuses to write unless `lock.csv` names the agent asking. An agent hand-editing CSV lines would eventually corrupt a file that months of work depend on.
 - **It keeps sessions cheap.** After a few months there are thousands of leads, too many to read every session. `briefing` returns just what a session needs, and `show`, `get`, and `find-lead` look up the rest.
 - **It does the bookkeeping.** Duplicate detection (ignoring tracking parameters and `www.`), recording a query run, rescheduling a source, and starting a run are single commands rather than rules an agent might misapply.
 
@@ -128,7 +128,18 @@ uv run search/tools/csvdb.py --help
 
 Agents share the repo through GitHub: each has its own copy and syncs by pulling and pushing. They take turns rather than working in parallel. Parallel agents would mostly search the same places and create duplicates, since a session is limited by how many productive sources remain, not by agent time. Taking turns also keeps the data simple: plain sequential IDs, and CSVs that never need merging.
 
-Turns are enforced by `lock.csv`. A researcher pulls, takes the lock, and pushes. GitHub rejects a push from a copy that is missing newer changes, so if two agents race, only one push succeeds and the other backs off. The lock expires two hours after the last save, so a crashed agent can't block the others forever; the next run marks the crashed run in the run log and checks its last saved work.
+Turns are enforced by `lock.csv`, a one-row file that names the agent currently working and when its claim expires. For example:
+
+```
+agent_id,run_id,acquired,expires
+duet,R0042,2026-12-18T08:00Z,2026-12-18T10:30Z
+```
+
+- **Claiming.** At the start of a session, an agent pulls from GitHub and reads `lock.csv`. If it names another agent and `expires` is still in the future, the agent exits. If the file is empty or the time has passed, the agent writes in its own row, commits, and pushes immediately, before doing any research.
+- **Races.** Two agents could read an empty `lock.csv` at the same moment and both write their names in. GitHub settles it: it accepts a push only from a copy that already includes every earlier push. The first agent's push succeeds. The second agent's push is rejected, because its copy doesn't have the first agent's commit. The second agent undoes its commit and exits.
+- **While working.** Every time the agent saves (every 5-8 searches), it pushes the expiry back another two hours. The data tool refuses to write research data unless `lock.csv` names the agent asking.
+- **Releasing.** At the end of the session, the agent empties `lock.csv` and pushes.
+- **Crashes.** If an agent crashes mid-session, it stops pushing, so its expiry passes within two hours. The next agent treats the expired row as free, takes over, marks the crashed run in the run log, and checks the crashed run's last saved work.
 
 Two more rules keep things safe:
 
@@ -178,7 +189,7 @@ search-agent/
 ## Limitations
 
 - **One researcher at a time.** This is by design (see above), but it means more agents give you more coverage of the day, not faster sessions.
-- **Cloud agents must push directly to `main`.** An agent that only opens pull requests can't take the lock, and its results won't reach the others until you merge.
+- **Cloud agents must push directly to `main`.** An agent that only opens pull requests can't claim `lock.csv` (its claim never reaches the other agents), and its results won't reach them until you merge.
 - **Agents must follow instructions well.** The tool enforces the data rules, but the research routine and the git steps are instructions. A weak or careless agent can still waste sessions; check the run log occasionally.
 
 ## License
