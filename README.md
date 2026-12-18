@@ -1,89 +1,186 @@
 # search-agent
 
-A template for always-on AI agents that can do deep research over months: dozens of sessions, run by several agents on several machines, each building on the last. Fork it once per search: a job, an apartment, a product, a hire.
+**A folder structure and set of instructions you can point any always-on AI agent at (Muse, Duet, Grokbot, Dots, Claude Code, or anything else that can browse the web and run commands) to have it research something for as long as you like: days, weeks, or months. It won't loop over the same searches, lose track of what it found, or give up.**
 
-The agents don't remember anything between sessions. Everything they know lives in this repo: what to look for, where they've looked, what they found, and what you thought of it. The design below is about keeping that memory accurate when many sessions, several agents, and you all write to it.
+Use it for any long-running search where new results keep appearing: a job, an apartment, a used car, a product at the right price, a candidate to hire, grants, suppliers.
 
-## Roles
+AI agents forget everything between sessions. Left alone, a long-running agent re-runs the same searches, re-finds the same results, and eventually decides there's nothing left to find. This repo gives the agent a memory and a routine instead:
 
-Three agent roles, each with its own instructions:
+- **It remembers where it has looked.** Every source and every query is recorded with how productive it was. Dead queries are retired; good sources are rechecked on a schedule.
+- **Each session picks up where the last left off.** Every session ends by writing a concrete plan for the next one, and starts by reading it.
+- **It has targets, and it can't quietly stop.** Each session aims for a number of new sources and leads. Falling short is fine, but the agent must say exactly why (which sources ran dry, which were blocked), which tells you and the next session what to try.
+- **It learns what you like.** You rate and annotate results in a local web page; the agent compares your ratings with its own scores and adjusts.
+- **Several agents can share the work.** Agents on your PC, your laptop, and in the cloud take turns on the same repo through GitHub, without overwriting each other.
+- **Everything is plain files in git.** Results are CSVs you can open in any spreadsheet, and git history shows every change each agent made.
 
-| role | does | instructions |
+## Requirements
+
+- An agent that can read files, run shell commands (`git`, `python3`), browse the web, and push to your GitHub repo's `main` branch. Most coding agents and cloud agents with a GitHub connection can.
+- Python 3.12+. [uv](https://docs.astral.sh/uv/) is recommended but optional: the tools use only the standard library.
+- `make`, for the one-command visualizer (optional).
+
+## Quick start
+
+1. **Copy the repo.** Fork it (or use it as a template), then clone your copy:
+
+   ```
+   git clone https://github.com/<you>/search-agent.git
+   cd search-agent
+   uv sync
+   ```
+
+2. **Describe your search** in `search/researcher/task.md`: what you're looking for, any context files the agent should read (a resume, a requirements list), the extra fields you want recorded for each result (e.g. `rent`, `bedrooms`, `neighborhood`), and optionally how many new results to aim for per session.
+
+3. **List your agents** in the "Agent IDs" table in `search/csv-search-results/schema.md`, giving each a short ID such as `pc`, `laptop`, `duet`.
+
+4. **Let the architect set up your search.** Start any agent in the repo with:
+
+   > You are the architect. Set up this fork from task.md.
+
+   It adds your fields to the data files and checks that your targets are realistic. Commit and push the result.
+
+5. **Start researching.** Launch a researcher with its role and ID:
+
+   > You are the researcher, agent_id: duet.
+
+   Then put that prompt on a schedule in each agent you use, e.g. one cloud agent in the morning and another in the evening, plus local runs whenever you like. Only one runs at a time; if two start together, the second exits cleanly.
+
+6. **Review results.**
+
+   ```
+   make serve
+   ```
+
+   Open http://localhost:8000 to browse leads, mark them interested / applied / not interested, rate them 1-5, and add notes. Your edits are pushed automatically, and the next research session takes them into account.
+
+   > The browsing page (`visualizer.html`) is built by the visualizer agent: start one with "You are the visualizer." Until then, the server shows links to the raw data.
+
+## How it works
+
+### Roles
+
+Every agent working in this repo has exactly one role, named in the prompt that starts it:
+
+| role | job | instructions |
 |---|---|---|
-| **Researcher** | Searches, records sources, queries, and leads, and plans the next session | `search/researcher/AGENTS.md` |
-| **Visualizer** | Builds the local web app you use to browse the results and annotate leads | `search/visualizer/AGENTS.md` |
-| **Architect** | Designs and maintains this structure: folders, data schema, instructions | `search/architect/AGENTS.md` |
+| **Researcher** | Searches, records sources, queries, and leads, and plans the next session | [`search/researcher/AGENTS.md`](search/researcher/AGENTS.md) |
+| **Visualizer** | Builds the local web page for browsing results and annotating leads | [`search/visualizer/AGENTS.md`](search/visualizer/AGENTS.md) |
+| **Architect** | Maintains the structure: folders, data schema, tools, and instructions | [`search/architect/AGENTS.md`](search/architect/AGENTS.md) |
 
-An agent is only ever one role, and the prompt that starts it says which. Keeping the roles apart means a researcher never "improves" its own instructions mid-run, and only one role can change the shape of the data. Each role's `AGENTS.md` opens by saying who it applies to, because agent tools often load every `AGENTS.md` in a folder they read from.
+Keeping roles apart means a researcher never "improves" its own instructions mid-run, and only one role can change the shape of the data. Each role's `AGENTS.md` opens by saying who it applies to, because agent tools often load every `AGENTS.md` in a folder they read from. The root [`AGENTS.md`](AGENTS.md) holds the rules every role shares.
 
-What to search for lives in `search/researcher/task.md`, which you write. The researcher's instructions describe *how* to research, so they stay the same across forks; `task.md` describes *what*, so it changes.
+The researcher's instructions describe *how* to research and stay the same for every search. [`task.md`](search/researcher/task.md) describes *what* to research, and is the only file you need to write.
 
-## The data
+### A research session
 
-All research state is in `search/csv-search-results/`. Exact columns are defined in `schema.md` there; this section explains the shape.
+Each session, the researcher:
 
-**Sources** (`sources.csv`) are places to look: job boards, listing sites, company pages, directories. Search engines are sources too. Typing a query into Google and typing one into a site's search bar are the same action, so one table holds both, with a `type` column. Each source has a recheck interval, so the researcher returns to productive sources on schedule and stops visiting dead ones.
+1. **Takes the lock**, so no other agent runs at the same time.
+2. **Reads its briefing:** the last run of each agent and its plan for the next session, crashed runs, leads due for re-checking, sources and queries that are due, and leads where your rating and its score disagree.
+3. **Re-verifies** leads with close deadlines, and leads you marked interested, applied, or rated 4-5, by opening each one's own page. Leads you rejected are skipped.
+4. **Calibrates:** where your rating and its score disagree, it works out what it missed and applies that to new leads.
+5. **Plans:** new sources first, then sources due for a recheck, then the last session's plan, then untried queries. Queries already marked exhausted or dead are never repeated.
+6. **Searches**, recording every query, source, and lead as it goes and saving to GitHub every 5-8 searches.
+7. **Closes the run:** final counts, whether targets were met and why not, questions for you, a concrete plan for next session, and strategy notes.
 
-**Queries** (`queries.csv`) are the exact searches run, each tied to the source it was run on. The same phrase on two engines is two rows. A query is a row that gets updated each time it runs, not a log entry: the researcher needs to know "is this query still worth running?", and a log of every run would grow to thousands of rows that each session would have to read. Its `status` (`productive`, `exhausted`, `dead`, ...) keeps agents from repeating searches that stopped paying off.
+Targets default to 10 new sources and 50 new leads from at least 10 distinct sources per session; set your own in `task.md`. A lead counts only if it isn't a duplicate, scores at least 2 out of 5 for fit, and was verified by opening its own page (or is marked unverified, with the reason).
 
-**Leads** (`leads.csv`) are the candidates found. Each records where it came from (`source_id`, and `query_id` if a query surfaced it). Those links are optional rather than a strict source → query → lead chain, because real discoveries don't follow one: leads come from browsing, following links, or several sources at once (`also_seen_on`). The shared columns are generic. Each fork adds its own columns (pay, rent, price, ...) by listing them under "Lead fields" in `task.md`; the architect adds them to the header. Long listing text goes in `leads/<lead_id>.md` rather than in the CSV, where it would sooner or later break the quoting.
+### The data
 
-**The run log** (`runlog.csv`) has one row per session: counts, why it stopped, questions for you, and a concrete plan for the next session. The plan is what makes sessions build on each other instead of starting over. The row is written when the run starts, so a run that crashes still leaves a trace.
+All research state lives in `search/csv-search-results/`. Exact columns and allowed values are in [`schema.md`](search/csv-search-results/schema.md).
 
-**Your annotations** (`annotations.csv`) hold your status, interest rating, and notes on leads. They live in their own file rather than as columns in `leads.csv` so that your edits and the researcher's edits never touch the same file. Researchers read them: they re-verify leads you're interested in, skip ones you've rejected, and compare your interest ratings with their own `fit` scores to learn what you value.
+| file | holds |
+|---|---|
+| `sources.csv` | Places to look: search engines, listing sites, company pages, directories, feeds |
+| `queries.csv` | Every distinct search run, on which source, and how productive it was |
+| `leads.csv` | The results: one row per candidate, with fit score, status, and your search's own fields |
+| `leads/<lead_id>.md` | Saved full text of listings that may disappear |
+| `runlog.csv` | One row per session: counts, why it stopped, questions for you, next session's plan |
+| `annotations.csv` | Your own status, 1-5 interest rating, and notes per lead |
+| `lock.csv` | Which agent is running right now, if any |
 
-Conventions: `snake_case` headers, ISO dates, UTC timestamps, IDs like `L0042`.
+Some deliberate choices:
 
-## The data tool
+- **Search engines are sources.** Typing a query into Google and into a site's own search bar are the same action, so one table holds both, with a `type` column. Each source has a recheck interval, so productive sources are revisited on schedule and dead ones are dropped.
+- **Queries are a table, not a log.** Re-running a query updates its row. The question that matters is "is this query still worth running?", and a log of every run would grow to thousands of rows that every session would have to read. Each query's status (`productive`, `rerun`, `exhausted`, `dead`) is what keeps agents out of loops.
+- **Provenance links are optional.** A lead records the source where it was found, and the query if one surfaced it, rather than following a strict engine → query → source → lead chain. Real discoveries come from browsing, following links, or several sources at once (`also_seen_on`).
+- **Your annotations get their own file**, so your edits and the researcher's never touch the same file.
+- **Generic columns, plus yours.** The shared lead columns work for any search. The fields specific to your search are listed in `task.md`, and the architect appends them to `leads.csv`.
 
-Agents never touch the CSVs directly. They go through `search/tools/csvdb.py`, a small command-line tool:
+### The data tool
+
+Agents never edit the CSVs directly. They use [`search/tools/csvdb.py`](search/tools/csvdb.py):
 
 ```
 uv run search/tools/csvdb.py briefing
 uv run search/tools/csvdb.py find-lead --url https://example.com/listing/123
 uv run search/tools/csvdb.py add leads --as pc title="..." url="..." source_id=S0003 agent_status=open fit=4
+uv run search/tools/csvdb.py --help
 ```
 
-Three reasons for a tool instead of instructions:
+- **It keeps the data correct.** It quotes fields properly, never leaves a half-written file, assigns IDs, rejects values the schema doesn't allow, and refuses to write unless the caller holds the lock. An agent hand-editing CSV lines would eventually corrupt a file that months of work depend on.
+- **It keeps sessions cheap.** After a few months there are thousands of leads, too many to read every session. `briefing` returns just what a session needs, and `show`, `get`, and `find-lead` look up the rest.
+- **It does the bookkeeping.** Duplicate detection (ignoring tracking parameters and `www.`), recording a query run, rescheduling a source, and starting a run are single commands rather than rules an agent might misapply.
 
-- **Correctness.** An agent hand-editing CSV lines will eventually break the quoting or put a value where it doesn't belong, and one bad row can corrupt a file that months of work depend on. The tool quotes fields properly, writes atomically (a crash never leaves half a file), assigns IDs, and rejects values the schema doesn't allow.
-- **Context.** After a few months `leads.csv` holds thousands of rows, too many to read every session. `briefing` gives a researcher exactly what it needs at the start of a session: recent runs and their plans, crashed runs, leads due for re-verification, sources and queries due, and leads where your interest and its `fit` score disagree. `show`, `get`, and `find-lead` look up anything else.
-- **Fewer chances to get the rules wrong.** Bookkeeping that agents would otherwise follow from prose is done by commands: duplicate detection (with URL normalization), recording a query run, rescheduling a source, and starting a run when taking the lock. Writes are refused unless the caller holds the lock.
+`csvdb validate` checks every file against the schema. You can use the tool yourself to inspect the data.
 
-The tool never runs git; agents do that themselves, following their instructions. It uses only Python's standard library, so an agent in a fresh cloud sandbox without uv can run it with plain `python3`.
+### Several agents, one at a time
 
-## Several agents, one at a time
+Agents share the repo through GitHub: each has its own copy and syncs by pulling and pushing. They take turns rather than working in parallel. Parallel agents would mostly search the same places and create duplicates, since a session is limited by how many productive sources remain, not by agent time. Taking turns also keeps the data simple: plain sequential IDs, and CSVs that never need merging.
 
-You might run researchers on your PC, your laptop, and in the cloud. They share this repo through GitHub: each has its own copy and syncs by pulling and pushing.
+Turns are enforced by `lock.csv`. A researcher pulls, takes the lock, and pushes. GitHub rejects a push from a copy that is missing newer changes, so if two agents race, only one push succeeds and the other backs off. The lock expires two hours after the last save, so a crashed agent can't block the others forever; the next run marks the crashed run in the run log and checks its last saved work.
 
-They take turns rather than running at once. Running in parallel would barely speed anything up: sessions are limited by how many productive sources and queries remain, so parallel agents mostly search the same places and create duplicates. Taking turns also keeps the data simple. With one writer at a time, IDs can be plain sequential numbers and the CSVs never need merging.
+Two more rules keep things safe:
 
-Turns are enforced by `lock.csv`. A researcher pulls, takes the lock with `csvdb lock take` (which also starts its run in the run log), and pushes. GitHub rejects a push from a copy that is missing newer changes, so if two agents race for the lock, only one push succeeds and the other backs off. The lock expires after 2 hours unless renewed (each save renews it), so a crashed run can't block everyone forever. The next run notices the crash and marks it in the run log.
-
-Every file has exactly one writer (see "Who writes what" in `schema.md`): researchers write the research files under the lock, you write `annotations.csv` through the visualizer, and only the architect changes headers. That's why your edits never conflict with a running researcher's work.
+- **Every file has one writer.** Researchers write the research files, you write `annotations.csv` through the visualizer, and only the architect changes the structure. So your edits never conflict with a running researcher.
+- **Agents commit only their own files** and never discard uncommitted changes, because on your own machines those may be your work in progress.
 
 Agents run unattended, so they never wait for an answer. Anything that needs your decision goes in the run log's `questions_for_user` column, which the visualizer shows prominently.
 
-Agents stage only their own files and never discard uncommitted changes, because on your own machines those may be your work in progress.
+### The visualizer
 
-## Starting a new search
+`make serve` starts [`search/visualizer/server.py`](search/visualizer/server.py), a small local server (standard library only, bound to `localhost`):
 
-1. Fork this repo, clone it, and run `uv sync` to create the project's environment (`.venv/`).
-2. Fill in `search/researcher/task.md`: what you're looking for, any context files (e.g. a resume), optional session targets, and the lead fields you want.
-3. Ask the architect to set up the fork: "You are the architect. Set up this fork from task.md." It adds your lead fields to `leads.csv` and the schema, and any matching visualizer views.
-4. Update the agent IDs table in `schema.md` if your set of agents differs.
-5. Start researchers on a schedule, e.g. one cloud agent in the morning and another in the evening, plus local runs when you like. Each launch prompt names the role and agent ID:
+- It pulls the latest research when you open the page, at most once a minute.
+- Your edits are saved to `annotations.csv` immediately, then committed and pushed in the background, with edits made within about 30 seconds grouped into one commit. It commits only `annotations.csv`, never your other uncommitted work.
+- If a researcher on the same machine has unsaved changes, it waits for it to save before pulling or pushing.
+- Unpushed edits are pushed when you stop the server.
 
-   > You are the researcher, agent_id: duet.
+`make serve PORT=9000` uses another port; `make serve-local` keeps your edits local, with no git at all.
 
-   Cloud agents must be able to push directly to `main`. If one only opens pull requests, its lock and results won't reach the others until you merge.
+The page shows leads to act on now, upcoming deadlines, the full lead table with sorting and filtering (including your own fields), sources with overdue rechecks, queries by status, and the run log with each agent's results and questions. Its full spec is in [`search/visualizer/AGENTS.md`](search/visualizer/AGENTS.md).
 
-## Using the visualizer
+## Repository layout
 
 ```
-make serve
+search-agent/
+├── AGENTS.md                   rules for every role
+├── Makefile                    make serve
+├── pyproject.toml, uv.lock     uv project (standard library only)
+└── search/
+    ├── architect/AGENTS.md     maintains the structure
+    ├── researcher/
+    │   ├── AGENTS.md           how to research (same for every search)
+    │   └── task.md             what to research (you write this)
+    ├── visualizer/
+    │   ├── AGENTS.md           spec for the web page and server
+    │   ├── server.py           local server
+    │   └── visualizer.html     browsing page (built by the visualizer agent)
+    ├── tools/csvdb.py          the only way agents read and write the data
+    └── csv-search-results/
+        ├── schema.md           every column and allowed value
+        ├── sources.csv, queries.csv, leads.csv, runlog.csv
+        ├── annotations.csv     your status, ratings, and notes
+        ├── lock.csv            who is running now
+        └── leads/              saved full text of listings
 ```
 
-Then open http://localhost:8000. (`make serve PORT=9000` picks another port; `make serve-local` keeps your edits local, with no git pulls or pushes.) The server is built; the page itself (`visualizer.html`) is the visualizer agent's job, and until it exists the server shows a placeholder with links to the raw data.
+## Limitations
 
-The server pulls the latest research when the page loads, at most once a minute. Your status, interest, and notes are saved to `annotations.csv` immediately, then committed and pushed in the background, with edits made within about 30 seconds grouped into one commit. It commits only `annotations.csv`, never your other uncommitted work. If a local researcher on the same machine has unsaved changes, the server waits for it to save before pulling or pushing, so the two never interfere. If you stop the server with edits still unpushed, it pushes them before exiting. 
+- **One researcher at a time.** This is by design (see above), but it means more agents give you more coverage of the day, not faster sessions.
+- **Cloud agents must push directly to `main`.** An agent that only opens pull requests can't take the lock, and its results won't reach the others until you merge.
+- **Agents must follow instructions well.** The tool enforces the data rules, but the research routine and the git steps are instructions. A weak or careless agent can still waste sessions; check the run log occasionally.
+
+## License
+
+[MIT](LICENSE)
