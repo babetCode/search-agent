@@ -15,22 +15,27 @@ Do not create or edit other files.
 
 ## Server
 
-A lightweight Python server, standard library only (no installs), started with `python search/visualizer/server.py` and opened at `http://localhost:8000`.
+`server.py` is built and working. It uses only Python's standard library and runs with `uv run search/visualizer/server.py` (add `--no-git` to keep edits local), at `http://localhost:8000`. Its docstring lists the endpoints:
 
-- Bind to `127.0.0.1` only.
-- Serve `visualizer.html`, and serve the CSVs and `leads/*.md` files in `search/csv-search-results/` read-only. Serve nothing outside that folder and `visualizer.html`.
-- **Fresh data:** when the page loads, run `git pull --rebase --autostash` first (at most once a minute) so the page shows the latest pushed research. If the pull fails, still serve the local data and show a warning in the page.
-- **Saving my edits:** one endpoint accepts an edit to one lead's `user_status`, `user_interest`, or `user_notes`. The server:
-  1. Updates that lead's row in `annotations.csv` (or adds one), sets `updated` to the current UTC timestamp, and writes the file atomically (write to a temporary file, then rename) using Python's `csv` module.
-  2. Commits and pushes in the background, batching edits made within about 30 seconds into one commit. It stages only `search/csv-search-results/annotations.csv`, never anything else, with message `annotations: <lead_ids>`. Before pushing it runs `git pull --rebase --autostash`, and if a push is rejected it pulls and retries.
-  3. Reports sync state to the page (saved locally / pushed / push failed, with the error). An edit is never lost: it is on disk before any git step runs.
-- The server never writes any file other than `annotations.csv`. It never touches `lock.csv`; annotations are not governed by the lock.
+- `GET /data/<name>.csv` and `GET /data/leads/<lead_id>.md`: the data, read-only.
+- `GET /api/status`: last pull result, sync state of my edits (`pending`, `waiting`, `pushing`, `pushed`, `failed`, with a message), and the current lock holder.
+- `POST /api/annotation` with JSON `{"lead_id": ..., "user_status"?, "user_interest"?, "user_notes"?}`: saves the edit and returns the updated row, or a 400 with an `error` message. Send `null` or `""` to clear a field.
+- `POST /api/pull`: pull now.
+
+The page usually only needs to call these, not change the server. If you do change it, keep these rules:
+
+- Bind to `127.0.0.1` only. Refuse other `Host` headers and non-JSON POSTs.
+- Serve only `visualizer.html`, the CSVs, and `leads/*.md`, all read-only.
+- Write only `annotations.csv`, and only through `csvdb.write_annotation`, which validates the edit and writes atomically. An edit is on disk before any git step runs.
+- Pull at most once a minute when the page loads. Commit only `annotations.csv`, batching edits made within about 30 seconds. Pull with `--autostash` before pushing, and retry if a push is rejected.
+- If researcher-owned files have uncommitted changes, a local researcher is mid-run on this machine: hold off pulling and pushing until it has saved.
+- Never touch `lock.csv`. Annotations are not governed by the lock.
 
 ## Page
 
 `visualizer.html` is one self-contained file (no CDN or external requests).
 
-Data: load `leads.csv`, `annotations.csv`, `sources.csv`, `queries.csv`, `runlog.csv`, and `lock.csv` on every page load. Join `annotations.csv` to `leads.csv` on `lead_id`. Read column names from each CSV's header, so task-specific lead columns added by a fork appear automatically.
+Data: load `leads.csv`, `annotations.csv`, `sources.csv`, `queries.csv`, `runlog.csv`, and `lock.csv` from `/data/` on every page load, and poll `/api/status` every few seconds. Parse CSV properly: `user_notes` can contain quoted newlines. Join `annotations.csv` to `leads.csv` on `lead_id`. Read column names from each CSV's header, so task-specific lead columns added by a fork appear automatically.
 
 Views:
 
@@ -40,7 +45,7 @@ Views:
 - **Sources:** with overdue `next_check_due` highlighted and `status` shown.
 - **Queries:** with `status`, so exhausted queries are visible.
 - **Run log:** a table plus a per-run chart of new leads and new sources, colored by `agent_id`. Show any `questions_for_user` from recent runs prominently.
-- **Status bar:** who holds `lock.csv` and until when (or "no run in progress"), and the sync state of my edits.
+- **Status bar:** who holds `lock.csv` and until when (or "no run in progress"), the sync state of my edits, and a warning if the last pull failed.
 
 Editing (on each lead, in any view):
 

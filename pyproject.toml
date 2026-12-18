@@ -1,0 +1,8 @@
+[project]
+name = "search-agent"
+version = "0.1.0"
+description = "Template for always-on research agents: shared data tool and visualizer server"
+requires-python = ">=3.12"
+# Standard library only, on purpose: agents in fresh cloud sandboxes can run the
+# tools with plain `python3` if uv is not available.
+dependencies = []

@@ -32,7 +32,25 @@ All research state is in `search/csv-search-results/`. Exact columns are defined
 
 **Your annotations** (`annotations.csv`) hold your status, interest rating, and notes on leads. They live in their own file rather than as columns in `leads.csv` so that your edits and the researcher's edits never touch the same file. Researchers read them: they re-verify leads you're interested in, skip ones you've rejected, and compare your interest ratings with their own `fit` scores to learn what you value.
 
-Conventions: `snake_case` headers, ISO dates, UTC timestamps, IDs like `L0042`. Agents write CSVs with Python's `csv` module, never by hand, because hand edits are how quoting breaks.
+Conventions: `snake_case` headers, ISO dates, UTC timestamps, IDs like `L0042`.
+
+## The data tool
+
+Agents never touch the CSVs directly. They go through `search/tools/csvdb.py`, a small command-line tool:
+
+```
+uv run search/tools/csvdb.py briefing
+uv run search/tools/csvdb.py find-lead --url https://example.com/listing/123
+uv run search/tools/csvdb.py add leads --as pc title="..." url="..." source_id=S0003 agent_status=open fit=4
+```
+
+Three reasons for a tool instead of instructions:
+
+- **Correctness.** An agent hand-editing CSV lines will eventually break the quoting or put a value where it doesn't belong, and one bad row can corrupt a file that months of work depend on. The tool quotes fields properly, writes atomically (a crash never leaves half a file), assigns IDs, and rejects values the schema doesn't allow.
+- **Context.** After a few months `leads.csv` holds thousands of rows, too many to read every session. `briefing` gives a researcher exactly what it needs at the start of a session: recent runs and their plans, crashed runs, leads due for re-verification, sources and queries due, and leads where your interest and its `fit` score disagree. `show`, `get`, and `find-lead` look up anything else.
+- **Fewer chances to get the rules wrong.** Bookkeeping that agents would otherwise follow from prose is done by commands: duplicate detection (with URL normalization), recording a query run, rescheduling a source, and starting a run when taking the lock. Writes are refused unless the caller holds the lock.
+
+The tool never runs git; agents do that themselves, following their instructions. It uses only Python's standard library, so an agent in a fresh cloud sandbox without uv can run it with plain `python3`.
 
 ## Several agents, one at a time
 
@@ -40,7 +58,7 @@ You might run researchers on your PC, your laptop, and in the cloud. They share 
 
 They take turns rather than running at once. Running in parallel would barely speed anything up: sessions are limited by how many productive sources and queries remain, so parallel agents mostly search the same places and create duplicates. Taking turns also keeps the data simple. With one writer at a time, IDs can be plain sequential numbers and the CSVs never need merging.
 
-Turns are enforced by `lock.csv`. A researcher pulls, checks the lock, writes itself in, and pushes. GitHub rejects a push from a copy that is missing newer changes, so if two agents race for the lock, only one push succeeds and the other backs off. The lock expires after 2 hours unless renewed (each save renews it), so a crashed run can't block everyone forever. The next run notices the crash and marks it in the run log.
+Turns are enforced by `lock.csv`. A researcher pulls, takes the lock with `csvdb lock take` (which also starts its run in the run log), and pushes. GitHub rejects a push from a copy that is missing newer changes, so if two agents race for the lock, only one push succeeds and the other backs off. The lock expires after 2 hours unless renewed (each save renews it), so a crashed run can't block everyone forever. The next run notices the crash and marks it in the run log.
 
 Every file has exactly one writer (see "Who writes what" in `schema.md`): researchers write the research files under the lock, you write `annotations.csv` through the visualizer, and only the architect changes headers. That's why your edits never conflict with a running researcher's work.
 
@@ -50,7 +68,7 @@ Agents stage only their own files and never discard uncommitted changes, because
 
 ## Starting a new search
 
-1. Fork this repo.
+1. Fork this repo, clone it, and run `uv sync` to create the project's environment (`.venv/`).
 2. Fill in `search/researcher/task.md`: what you're looking for, any context files (e.g. a resume), optional session targets, and the lead fields you want.
 3. Ask the architect to set up the fork: "You are the architect. Set up this fork from task.md." It adds your lead fields to `leads.csv` and the schema, and any matching visualizer views.
 4. Update the agent IDs table in `schema.md` if your set of agents differs.
@@ -62,10 +80,10 @@ Agents stage only their own files and never discard uncommitted changes, because
 
 ## Using the visualizer
 
-Once the visualizer has been built:
-
 ```
-python search/visualizer/server.py
+make serve
 ```
 
-Then open http://localhost:8000. It pulls the latest research when the page loads, and commits and pushes your status, interest, and notes automatically. The status bar shows whether a researcher is running and whether your edits have been pushed.
+Then open http://localhost:8000. (`make serve PORT=9000` picks another port; `make serve-local` keeps your edits local, with no git pulls or pushes.) The server is built; the page itself (`visualizer.html`) is the visualizer agent's job, and until it exists the server shows a placeholder with links to the raw data.
+
+The server pulls the latest research when the page loads, at most once a minute. Your status, interest, and notes are saved to `annotations.csv` immediately, then committed and pushed in the background, with edits made within about 30 seconds grouped into one commit. It commits only `annotations.csv`, never your other uncommitted work. If a local researcher on the same machine has unsaved changes, the server waits for it to save before pulling or pushing, so the two never interfere. If you stop the server with edits still unpushed, it pushes them before exiting. 

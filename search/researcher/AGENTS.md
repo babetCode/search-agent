@@ -8,7 +8,7 @@ Several researchers share this repo through GitHub (local agents on my PC and la
 
 This file is your instruction source. Only the architect edits it.
 
-All paths below are relative to `search/`. Run git commands from the repository root.
+Paths are relative to `search/` unless they start with `search/`. Run every command from the repository root.
 
 ## Working unattended
 
@@ -20,14 +20,33 @@ Read `researcher/task.md`, including any context files it names. It describes wh
 
 ## Data
 
-Every file in `csv-search-results/` is defined in `csv-search-results/schema.md`: column meanings, allowed values, ID format, who writes what, and CSV conventions. Follow it exactly. Never add, remove, rename, or reorder columns.
+Every file in `csv-search-results/` is defined in `csv-search-results/schema.md`: column meanings, allowed values, and who writes what. Read it at the start of every session.
 
-You write only these files, and only while you hold the lock: `sources.csv`, `queries.csv`, `leads.csv`, `leads/`, `runlog.csv`, `lock.csv` (all in `csv-search-results/`). Read `annotations.csv`, which holds my own status, interest, and notes on leads, but never write it.
+**Read and write the CSVs only through the data tool**, `search/tools/csvdb.py`. Never open a CSV in an editor, never write one with your own code, and never read a whole CSV into your context. The tool quotes fields correctly, assigns IDs, checks values against the schema, catches duplicates, and refuses to write unless you hold the lock.
 
-- **Write CSVs with a short script** using Python's `csv` module, never by editing lines by hand. Hand edits are how quoting breaks.
-- **Do not read large files whole.** `leads.csv` and `queries.csv` grow to thousands of rows. Load them with a script and look up only what you need (e.g. leads due for recheck, whether a URL already exists, which queries are `exhausted`).
+Run it as `uv run search/tools/csvdb.py <command>`. If `uv` is not installed, `python3 search/tools/csvdb.py <command>` works the same (the tool uses only Python's standard library). Below, `csvdb` is short for either. `csvdb <command> --help` explains every option.
+
+| to... | run |
+|---|---|
+| see everything due this session | `csvdb briefing` |
+| look up rows | `csvdb show leads -w agent_status=open -w 'fit>=4' -c lead_id,title,url` (default limit 50; `-n 0` for all). Quote filters that contain `<`, `>`, or `\|` |
+| see one row in full | `csvdb get leads L0042` |
+| check for an existing lead | `csvdb find-lead --url URL --title TITLE` |
+| add a source or lead | `csvdb add sources --as AGENT name=... type=... url=... found_via=...` (prints the new ID) |
+| record a query you ran | `csvdb record-query --as AGENT --source S0003 --query "..." --filters "..." --results 25 --new-leads 4 --new-sources 1` |
+| record a source check | `csvdb check-source S0003 --as AGENT --new-leads 4 [--status slow]` |
+| credit another source on a lead | `csvdb seen-on L0042 S0007 --as AGENT` |
+| change fields | `csvdb update leads L0042 --as AGENT last_verified=2026-12-18 agent_status=closed` |
+| lock | `csvdb lock status`, `lock take`, `lock renew`, `lock release` (all with `--as AGENT`) |
+| check the data | `csvdb validate` |
+
+If the tool rejects a write, fix the value; don't work around it. If it says a lead is a possible duplicate, check that lead and use `seen-on` unless it is really a different item (then `--force`).
+
+The tool never writes `annotations.csv`, which holds my own status, interest, and notes. `briefing` shows you what you need from it.
 
 ## Git
+
+The data tool never runs git; you do.
 
 - **Stage only your own files:** `git add search/csv-search-results/{sources,queries,leads,runlog,lock}.csv search/csv-search-results/leads/`. Never `git add -A` or `git add .`.
 - **Never discard, stash-and-drop, or commit changes to files you do not own.** On my PC or laptop, uncommitted changes may be my own work.
@@ -42,22 +61,17 @@ Only one researcher may run at a time. `csv-search-results/lock.csv` decides who
 
 1. Run `git status`. If any file you own has uncommitted changes, a previous run on this machine probably crashed mid-save. Stop and tell me; do not discard them.
 2. `git pull --rebase --autostash`.
-3. Read `lock.csv`. If it has a row whose `expires` is in the future, another agent is running. Stop without changing anything, and tell me who holds the lock and until when.
-4. Your `run_id` is the highest `run_id` in `runlog.csv` plus 1. Write your row to `lock.csv` (`expires` = now + 2 hours), replacing any stale row. Append your row to `runlog.csv` with `run_id`, `agent_id`, and `started`.
-5. Commit those two files and `git push`.
-6. If the push is rejected, someone else just took the lock. Undo only your commit with `git reset --keep HEAD~1`, then stop as in step 3.
+3. `csvdb lock take --as AGENT`. If it says the lock is held, stop without changing anything, and tell me who holds it and until when. Otherwise it prints your `run_id` and has already started your `runlog.csv` row. If it replaced a stale lock, it has marked that crashed run in the run log; check that run's last saved work for anything left half-done.
+4. Stage, commit (`<run_id> <agent_id>: take lock`), and `git push`.
+5. If the push is rejected, someone else just took the lock. Undo only your commit with `git reset --keep HEAD~1`, then stop as in step 3.
 
-**If you replaced a stale lock** held by a researcher, its run crashed. Set that run's `stopped_because` to `crashed: lock expired, found by <your run_id>`, and check its last saved work for anything left half-done.
-
-**Renew the lock** at every save: set `expires` to now + 2 hours.
-
-**Release the lock** at the end of the run: delete your row, leaving only the header.
+**Release the lock** at the end of the run with `csvdb lock release --as AGENT`, then save.
 
 ## Saving
 
 Save after every 5-8 searches, not only at the end. Each save:
 
-1. Renew the lock.
+1. `csvdb lock renew --as AGENT`.
 2. Stage your own files and commit with message `<run_id> <agent_id>: <what changed>`.
 3. `git pull --rebase --autostash`. I may have pushed changes to `annotations.csv`; since you never write it, this should not conflict.
 4. `git push`. If it is rejected, repeat from step 3.
@@ -77,21 +91,22 @@ If you fall short of any target, explain exactly why in `stopped_because` (e.g. 
 ## Session workflow
 
 1. **Lock.** Take the lock (see above).
-2. **Load.** Read this file, `researcher/task.md`, and `csv-search-results/schema.md`. From `runlog.csv`, read your own last run and the latest run of each other `agent_id`, including their `questions_for_user`. Load `sources.csv`, `queries.csv`, `leads.csv`, and `annotations.csv` with a script.
-3. **Recheck.** Re-verify every lead with `agent_status` = `open` or `unverified` that has a `deadline` within the next 14 days, or whose `annotations.csv` row has `user_status` = `interested` or `applied`, or `user_interest` of 4 or 5. Update `last_verified` and `agent_status`. Skip leads I marked `not_interested`.
-4. **Calibrate.** Compare `fit` with my `user_interest` on rated leads, and read my `user_notes`. Where they disagree, work out what I value that your scoring misses, and apply it to the leads you score this session. Note what you learned in `strategy_notes`.
+2. **Load.** Read this file, `researcher/task.md`, and `csv-search-results/schema.md`. Run `csvdb briefing`. It shows the latest completed run of each agent (with their plans and `questions_for_user`), crashed runs, leads to re-verify, sources and queries due, and leads where my interest and your `fit` disagree. Look up anything else with `show`, `get`, or `find-lead`.
+3. **Recheck.** Re-verify every lead under "leads to re-verify": open each one's URL, then set `last_verified` and `agent_status`. The briefing already applies the rules: open or unverified leads with a deadline in the next 14 days, or that I marked `interested` or `applied`, or rated 4-5, and never ones I marked `not_interested`.
+4. **Calibrate.** For each lead under "calibration", compare your `fit_reason` with my `user_interest` and `user_notes`. Work out what I value that your scoring misses, and apply it to the leads you score this session. Note what you learned in `strategy_notes`.
 5. **Plan.** Prioritize work in this order:
-   1. Sources with `status` = `to_check`
-   2. Sources with `next_check_due` on or before today
+   1. Sources to check for the first time
+   2. Sources due for recheck
    3. The latest run's `next_session_plan` (whichever agent wrote it)
-   4. Queries with `status` = `untried` or `rerun`
+   4. Queries untried or marked rerun
 
-   Use `researcher/task.md` and its context to find more sources and to write new queries. Do not repeat a query whose `status` is `exhausted` or `dead`.
+   Use `researcher/task.md` and its context to find more sources and to write new queries. Do not repeat a query whose `status` is `exhausted` or `dead` (`csvdb show queries -w 'status=exhausted|dead'`).
 6. **Search.** Work toward the session targets.
-   - Every query you run gets a row in `queries.csv`, or updates its existing row (see the unique key in the schema).
-   - Every newly discovered source gets a row in `sources.csv`, with `found_via` set.
-   - Before adding a lead, check `leads.csv` for the same item by URL and title. If it exists, add the source to its `also_seen_on` instead of adding a row.
-   - When a listing may disappear or is too long for `summary`, save the full text to `csv-search-results/leads/<lead_id>.md`.
+   - After running a query, record it with `record-query`. Set `--status exhausted` or `dead` when it has stopped paying off.
+   - Add every newly discovered source with `add sources`, with `found_via` set.
+   - Before adding a lead, run `find-lead`. If it exists, use `seen-on` instead of adding it.
+   - After checking a source, record it with `check-source`.
+   - When a listing may disappear or is too long for `summary`, save the full text to `csv-search-results/leads/<lead_id>.md`, with its URL and today's date at the top.
    - Save after every 5-8 searches.
-7. **Close the run.** Update `last_checked`, `next_check_due`, `leads_last_check`, `leads_total`, and `status` for every source you checked. Then complete your `runlog.csv` row: `ended`, the final counts, `targets_met`, `stopped_because`, `questions_for_user`, a specific and actionable `next_session_plan`, and `strategy_notes`. Release the lock and save.
+7. **Close the run.** Make sure every source you checked was recorded with `check-source`. Then complete your run's row with `csvdb update runlog <run_id> --as AGENT ...`: `ended`, the final counts, `targets_met`, `stopped_because`, `questions_for_user`, a specific and actionable `next_session_plan`, and `strategy_notes`. Run `csvdb validate`, release the lock, and save.
 8. **Report.** Send me a short report: counts, new leads with `fit` 4 or higher, your `questions_for_user`, and the next session plan.
