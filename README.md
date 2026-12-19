@@ -17,6 +17,7 @@ AI agents forget everything between sessions. Left alone, a long-running agent r
 ## Requirements
 
 - An agent that can read files, run shell commands (`git`, `python3`), browse the web, and push to your GitHub repo's `main` branch. Most coding agents and cloud agents with a GitHub connection can.
+  Agents that can't run `git` and reach GitHub only through a connector (reading files through its API, pushing commits through it) work too, in a reduced connector-only mode: they download only the ~15 files a session needs, and if each push needs your approval they save just twice per session (claiming the lock, and the final results).
 - Python 3.12+. [uv](https://docs.astral.sh/uv/) is recommended but optional: the tools use only the standard library.
 - `make`, for the one-command visualizer (optional).
 
@@ -143,7 +144,7 @@ duet,R0042,2026-12-18T08:00Z,2026-12-18T10:30Z
 ```
 
 - **Claiming.** At the start of a session, an agent pulls from GitHub and reads `lock.csv`. If it names another agent and `expires` is still in the future, the agent exits. If the file is empty or the time has passed, the agent writes in its own row, commits, and pushes immediately, before doing any research.
-- **Races.** Two agents could read an empty `lock.csv` at the same moment and both write their names in. GitHub settles it: it accepts a push only from a copy that already includes every earlier push. The first agent's push succeeds. The second agent's push is rejected, because its copy doesn't have the first agent's commit. The second agent undoes its commit and exits.
+- **Races.** Two agents could read an empty `lock.csv` at the same moment and both write their names in. GitHub settles it: it accepts a push only from a copy that already includes every earlier push. The first agent's push succeeds. The second agent's push is rejected, because its copy doesn't have the first agent's commit. The second agent undoes its commit and exits. Agents then read `lock.csv` back from GitHub and continue only if it shows their own claim. That catches connector-based agents whose pushes might overwrite instead of being rejected.
 - **While working.** Every time the agent saves (every 5-8 searches), it pushes the expiry back another two hours. The data tool refuses to write research data unless `lock.csv` names the agent asking.
 - **Releasing.** At the end of the session, the agent empties `lock.csv` and pushes.
 - **Crashes.** If an agent crashes mid-session, it stops pushing, so its expiry passes within two hours. The next agent treats the expired row as free, takes over, marks the crashed run in the run log, and checks the crashed run's last saved work.
@@ -199,6 +200,7 @@ search-agent/
 - **Template improvements don't flow to existing searches.** A repo created with "Use this template" starts with fresh history and no link back, so later fixes to the instructions or tools must be copied over by hand.
 - **One researcher at a time.** This is by design (see above), but it means more agents give you more coverage of the day, not faster sessions.
 - **Cloud agents must push directly to `main`.** An agent that only opens pull requests can't claim `lock.csv` (its claim never reaches the other agents), and its results won't reach them until you merge.
+- **Connector-only agents need "Always allow" to run unattended.** If their connector asks you to approve each push (Meta Muse does by default), a scheduled session stalls at its first save until you approve. They also can't save mid-session without approval, so a crash loses that session's work.
 - **Agents must follow instructions well.** The tool enforces the data rules, but the research routine and the git steps are instructions. A weak or careless agent can still waste sessions; check the run log occasionally.
 
 ## License

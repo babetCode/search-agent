@@ -46,7 +46,7 @@ The tool never writes `annotations.csv`, which holds my own status, interest, an
 
 ## Git
 
-The data tool never runs git; you do.
+The data tool never runs git; you do. If you cannot run `git` against the repo, follow [Connector-only mode](#connector-only-mode) instead of this section's commands.
 
 - **Stage only your own files:** `git add search/csv-search-results/{sources,queries,leads,runlog,lock}.csv search/csv-search-results/leads/`. Never `git add -A` or `git add .`.
 - **Never discard, stash-and-drop, or commit changes to files you do not own.** On a local machine, uncommitted changes may be my own work.
@@ -64,6 +64,7 @@ Only one researcher may run at a time. `csv-search-results/lock.csv` decides who
 3. `csvdb lock take --as AGENT`. If it says the lock is held, stop without changing anything, and tell me who holds it and until when. Otherwise it prints your `run_id` and has already started your `runlog.csv` row. If it replaced a stale lock, it has marked that crashed run in the run log; check that run's last saved work for anything left half-done.
 4. Stage, commit (`<run_id> <agent_id>: take lock`), and `git push`.
 5. If the push is rejected, someone else just took the lock. Undo only your commit with `git reset --keep HEAD~1`, then stop as in step 3.
+6. **Read the lock back from GitHub:** `git fetch` then `git show origin/main:search/csv-search-results/lock.csv`. It must show your `agent_id` and `run_id`. If it shows anyone else, they took the lock in the same moment; stop as in step 3. (With git this is a double check; in connector-only mode it is the only check.)
 
 **Release the lock** at the end of the run with `csvdb lock release --as AGENT`, then save.
 
@@ -75,6 +76,27 @@ Save after every 5-8 searches, not only at the end. Each save:
 2. Stage your own files and commit with message `<run_id> <agent_id>: <what changed>`.
 3. `git pull --rebase --autostash`. I may have pushed changes to `annotations.csv`; since you never write it, this should not conflict.
 4. `git push`. If it is rejected, repeat from step 3.
+
+## Connector-only mode
+
+Use this mode if you cannot run `git` against the repo and can reach it only through a GitHub connector (reading files through its API and pushing commits through it). Everything else in this file still applies; this section replaces the git steps.
+
+**Fetch only what a session needs**, one file per request, into the same paths in a local folder, and run `csvdb` from that folder's root:
+
+- `AGENTS.md`, `search/researcher/AGENTS.md`, `search/researcher/task.md`, and every file in `search/researcher/context/`
+- `search/csv-search-results/schema.md` and `search/tools/csvdb.py`
+- the six CSVs in `search/csv-search-results/`
+
+Do not download `search/csv-search-results/leads/*.md`. Fetch a single one only when you need to read or update that lead's note. If the connector reports a rate limit, stop fetching, leave the repo unchanged, and tell me; do not retry in a loop.
+
+**Lock.** Fetch the files fresh, then `csvdb lock take --as AGENT` as usual. Push `lock.csv` and `runlog.csv` as one commit (`<run_id> <agent_id>: take lock`). Then fetch `lock.csv` again from GitHub and confirm it shows your `agent_id` and `run_id` (step 6 of "Take the lock"). If it doesn't, stop without pushing anything else.
+
+**Saving.** If each push needs my approval, save only twice per run: the lock commit above, and one final commit at the end. Otherwise save every 5-8 searches as usual, running `csvdb lock renew` before each save. Without mid-session saves the lock is not renewed, so finish within about 1 hour 45 minutes of taking it.
+
+**Final save.** After closing the run and releasing the lock (workflow step 9):
+
+1. Fetch `lock.csv` from GitHub once more. If it no longer shows your `run_id`, your lock expired and another agent took over: push nothing, and put what you found in your report instead.
+2. Otherwise push one commit containing `sources.csv`, `queries.csv`, `leads.csv`, `runlog.csv`, `lock.csv`, and any `leads/<lead_id>.md` you created or changed. Never push `annotations.csv` or any file you don't own.
 
 ## Session targets
 
